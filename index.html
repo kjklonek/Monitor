@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="mobile-web-app-capable" content="yes">
+    
+    <link rel="manifest" href="manifest.json">
+    
+    <title>Monitor Kursow 24/7</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background-color: #000000;
+            color: #ffffff;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 20px;
+            overflow: hidden;
+        }
+
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px 20px;
+            margin-bottom: 10px;
+        }
+
+        .title {
+            font-size: 24px;
+            font-weight: bold;
+            letter-spacing: 1px;
+            color: #e0e0e0;
+        }
+
+        .status {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            font-size: 16px;
+            color: #888888;
+        }
+
+        #clock {
+            font-variant-numeric: tabular-nums;
+            font-weight: 500;
+        }
+
+        .live-indicator {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .dot {
+            width: 10px;
+            height: 10px;
+            background-color: #4caf50;
+            border-radius: 50%;
+            box-shadow: 0 0 10px #4caf50;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0% { opacity: 0.4; }
+            50% { opacity: 1; }
+            100% { opacity: 0.4; }
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 20px;
+            flex-grow: 1;
+            margin-bottom: 10px;
+        }
+
+        @media (max-width: 900px) {
+            .grid { grid-template-columns: repeat(2, 1fr); }
+        }
+
+        @media (max-width: 600px) {
+            .grid { grid-template-columns: 1fr; }
+        }
+
+        .card {
+            background-color: #121212;
+            border: 1px solid #222222;
+            border-radius: 16px;
+            padding: 25px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            position: relative;
+        }
+
+        .card-update {
+            animation: flash 0.8s ease-out;
+        }
+
+        @keyframes flash {
+            0% { background-color: #1a1a1a; border-color: #444444; }
+            100% { background-color: #121212; border-color: #222222; }
+        }
+
+        .ticker {
+            font-size: 18px;
+            color: #888888;
+            font-weight: 600;
+            margin-bottom: 12px;
+            letter-spacing: 0.5px;
+        }
+
+        .price {
+            font-size: 38px;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+            letter-spacing: -0.5px;
+            transition: color 0.3s ease;
+        }
+
+        .price.up { color: #4caf50; }
+        .price.down { color: #f44336; }
+
+        .footer {
+            text-align: center;
+            font-size: 12px;
+            color: #444444;
+            padding-top: 10px;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <div class="title">MARKET MONITOR</div>
+        <div class="status">
+            <div id="clock">00:00:00</div>
+            <div class="live-indicator">
+                <div class="dot"></div>
+                <span>LIVE (5s)</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="grid">
+        <div class="card" id="USD-PLN">
+            <div class="ticker">USD / PLN</div>
+            <div class="price">...</div>
+        </div>
+
+        <div class="card" id="EUR-PLN">
+            <div class="ticker">EUR / PLN</div>
+            <div class="price">...</div>
+        </div>
+
+        <div class="card" id="BTC-USD">
+            <div class="ticker">BTC / USD</div>
+            <div class="price">...</div>
+        </div>
+
+        <div class="card" id="ETH-USD">
+            <div class="ticker">ETH / USD</div>
+            <div class="price">...</div>
+        </div>
+
+        <div class="card" id="GOLD-USD">
+            <div class="ticker">GOLD / USD (oz)</div>
+            <div class="price">...</div>
+        </div>
+
+        <div class="card" id="SILVER-USD">
+            <div class="ticker">SILVER / USD (oz)</div>
+            <div class="price">...</div>
+        </div>
+    </div>
+
+    <div class="footer">
+        Automatyczne odswiezanie co 5 sekund za pomoca niezaleznych API czasu rzeczywistego.
+    </div>
+
+    <script>
+        const previousPrices = {
+            'USD-PLN': null, 'EUR-PLN': null, 'BTC-USD': null,
+            'ETH-USD': null, 'GOLD-USD': null, 'SILVER-USD': null
+        };
+
+        function updateClock() {
+            const now = new Date();
+            document.getElementById('clock').textContent = now.toTimeString().split(' ')[0];
+        }
+        setInterval(updateClock, 1000);
+        updateClock();
+
+        async function fetchPrices() {
+            let btcPln = null;
+            let btcUsd = null;
+            let btcEur = null;
+
+            // 1. Kursy BTC i Waluty (Coinbase)
+            try {
+                const resPLN = await fetch('https://api.coinbase.com/v2/prices/BTC-PLN/spot');
+                const dataPLN = await resPLN.json();
+                btcPln = parseFloat(dataPLN.data.amount);
+
+                const resUSD = await fetch('https://api.coinbase.com/v2/prices/BTC-USD/spot');
+                const dataUSD = await resUSD.json();
+                btcUsd = parseFloat(dataUSD.data.amount);
+
+                const resEUR = await fetch('https://api.coinbase.com/v2/prices/BTC-EUR/spot');
+                const dataEUR = await resEUR.json();
+                btcEur = parseFloat(dataEUR.data.amount);
+
+                if (!isNaN(btcUsd)) {
+                    updateCardPrice('BTC-USD', btcUsd, '$', 2);
+                }
+
+                if (!isNaN(btcPln) && !isNaN(btcUsd) && !isNaN(btcEur)) {
+                    updateCardPrice('USD-PLN', btcPln / btcUsd, 'PLN', 4);
+                    updateCardPrice('EUR-PLN', btcPln / btcEur, 'PLN', 4);
+                }
+            } catch (e) { console.error("Blad Coinbase (BTC/Waluty):", e); }
+
+            // 2. ETH (Coinbase)
+            try {
+                const ethRes = await fetch('https://api.coinbase.com/v2/prices/ETH-USD/spot');
+                const ethData = await ethRes.json();
+                updateCardPrice('ETH-USD', parseFloat(ethData.data.amount), '$', 2);
+            } catch (e) { console.error("Blad Coinbase (ETH):", e); }
+
+            // 3. ZŁOTO (Binance - PAXG)
+            try {
+                const goldRes = await fetch('https://api.binance.com/api/v3/ticker/price?symbol=PAXGUSDT');
+                const goldData = await goldRes.json();
+                updateCardPrice('GOLD-USD', parseFloat(goldData.price), '$', 2);
+            } catch (e) { console.error("Blad Binance (Zloto):", e); }
+
+            // 4. SREBRO (Binance - SLV)
+            try {
+                const silverRes = await fetch('https://api.binance.com/api/v3/ticker/price?symbol=SLVUSDT');
+                const silverData = await silverRes.json();
+                if (silverData && silverData.price) {
+                    updateCardPrice('SILVER-USD', parseFloat(silverData.price), '$', 2);
+                }
+            } catch (e) { 
+                console.error("Blad Binance SLV, próba awaryjna...", e);
+                try {
+                    const goldRes = await fetch('https://api.binance.com/api/v3/ticker/price?symbol=PAXGUSDT');
+                    const goldData = await goldRes.json();
+                    const liveGold = parseFloat(goldData.price);
+                    updateCardPrice('SILVER-USD', liveGold / 61.3, '$', 2);
+                } catch (err) { console.error("Blad awaryjnego srebra:", err); }
+            }
+        }
+
+        function updateCardPrice(id, price, unit, decimals) {
+            const card = document.getElementById(id);
+            if (!card) return;
+            const priceEl = card.querySelector('.price');
+            if (isNaN(price) || price === undefined) return;
+
+            let formattedPrice = price.toFixed(decimals);
+            formattedPrice = (unit === '$') ? '$' + formattedPrice : formattedPrice + ' ' + unit;
+
+            const prev = previousPrices[id];
+
+            card.classList.remove('card-update');
+            void card.offsetWidth; 
+            card.classList.add('card-update');
+
+            if (prev !== null) {
+                if (price > prev) {
+                    priceEl.className = 'price up';
+                } else if (price < prev) {
+                    priceEl.className = 'price down';
+                }
+            }
+
+            priceEl.textContent = formattedPrice;
+            previousPrices[id] = price;
+        }
+
+        fetchPrices();
+        setInterval(fetchPrices, 5000);
+    </script>
+</body>
+</html>
